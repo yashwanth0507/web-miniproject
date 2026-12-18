@@ -1,0 +1,1993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FocusFlow — 3D Gamified Productivity Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            accent: 'var(--accent)',
+            'accent-2': 'var(--accent-2)',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-a: #070a14;
+      --bg-b: #0f162d;
+      --bg-c: #151030;
+      --accent: #6366f1;
+      --accent-2: #22d3ee;
+      --accent-glow: rgba(99, 102, 241, 0.35);
+      --glass: rgba(15, 23, 42, 0.62);
+      --glass-strong: rgba(12, 18, 36, 0.80);
+      --border: rgba(148, 163, 184, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #f1f5f9;
+      background: radial-gradient(circle at 20% 15%, var(--bg-c), var(--bg-b) 45%, var(--bg-a) 100%);
+      overflow-x: hidden;
+    }
+
+    #three-bg {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      cursor: grab;
+      touch-action: none;
+    }
+    #three-bg:active { cursor: grabbing; }
+
+    .ui-layer {
+      position: relative;
+      z-index: 10;
+      pointer-events: none;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .interactive { pointer-events: auto; }
+
+    .glass {
+      background: var(--glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    .glass-strong {
+      background: var(--glass-strong);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    .nav-btn {
+      transition: all 0.2s ease;
+    }
+    .nav-btn.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #060913;
+      font-weight: 700;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+
+    .accent-btn {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #050812;
+      font-weight: 700;
+      box-shadow: 0 8px 24px var(--accent-glow);
+      transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.2s ease;
+    }
+    .accent-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .accent-btn:active { transform: translateY(0); }
+
+    .progress-bar-fill {
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 12px var(--accent-glow);
+      transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .float-slow { animation: floatSlow 4s ease-in-out infinite; }
+
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .view-enter { animation: slideUp 0.28s ease-out; }
+
+    .timer-digits {
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.04em;
+      text-shadow: 0 0 32px var(--accent-glow);
+    }
+
+    input[type="range"] {
+      accent-color: var(--accent-2);
+    }
+
+    .focus-hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: all 0.25s ease;
+    }
+    .focus-visible {
+      opacity: 1;
+      transform: translateY(0);
+      transition: all 0.25s ease;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-indigo-500/40 selection:text-white">
+  <!-- Dynamic 3D Background Canvas -->
+  <canvas id="three-bg" aria-label="Interactive 3D Focus Core scene"></canvas>
+
+  <!-- Main UI Overlay -->
+  <div class="ui-layer">
+    <!-- Top Navigation Bar -->
+    <header id="app-header" class="interactive sticky top-0 z-30 px-3 sm:px-6 pt-3 pb-2 focus-visible">
+      <div class="max-w-7xl mx-auto glass rounded-2xl px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
+        <!-- Brand -->
+        <button id="brand-home" class="flex items-center gap-2.5 shrink-0 text-left group">
+          <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 0 18px var(--accent-glow);">
+            <i data-lucide="orbit" class="w-5 h-5 text-slate-950 stroke-[2.4]"></i>
+          </div>
+          <div class="leading-tight hidden sm:block">
+            <div class="font-extrabold tracking-tight text-white text-sm sm:text-base flex items-center gap-1.5">
+              FocusFlow <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-white/10 text-cyan-200">3D</span>
+            </div>
+            <div class="text-[11px] text-slate-400">Gamified Productivity</div>
+          </div>
+        </button>
+
+        <!-- Primary Navigation -->
+        <nav class="hidden md:flex items-center gap-1 bg-slate-950/50 p-1 rounded-xl border border-white/5" aria-label="Main navigation">
+          <button data-tab="focus" class="nav-btn active px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="timer" class="w-3.5 h-3.5"></i> Focus &amp; 3D
+          </button>
+          <button data-tab="tasks" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="check-square" class="w-3.5 h-3.5"></i> Tasks
+            <span id="nav-task-badge" class="ml-0.5 px-1.5 py-0.2 rounded-full bg-white/10 text-[10px] text-slate-200">0</span>
+          </button>
+          <button data-tab="rewards" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Rewards
+          </button>
+          <button data-tab="analytics" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i> Analytics
+          </button>
+        </nav>
+
+        <!-- Player Stats & Utilities -->
+        <div class="flex items-center gap-2 sm:gap-3">
+          <!-- Level & XP Pill -->
+          <div class="hidden lg:flex items-center gap-2.5 bg-slate-950/55 border border-white/10 rounded-xl px-3 py-1.5">
+            <div class="flex items-center gap-1 text-xs font-bold text-white whitespace-nowrap">
+              <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span id="hdr-level">Lv. 1</span>
+            </div>
+            <div class="w-20 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div id="hdr-xp-bar" class="progress-bar-fill h-full rounded-full" style="width: 35%"></div>
+            </div>
+            <span id="hdr-xp-text" class="text-[10px] font-medium text-slate-400 whitespace-nowrap">0/200</span>
+          </div>
+
+          <!-- Coins -->
+          <div class="flex items-center gap-1.5 bg-amber-500/10 border border-amber-400/25 rounded-xl px-2.5 py-1.5 text-xs font-bold text-amber-300 whitespace-nowrap" title="Focus Coins">
+            <i data-lucide="coins" class="w-3.5 h-3.5"></i>
+            <span id="hdr-coins">0</span>
+          </div>
+
+          <!-- Streak -->
+          <div class="hidden sm:flex items-center gap-1 bg-rose-500/10 border border-rose-400/25 rounded-xl px-2.5 py-1.5 text-xs font-bold text-rose-300 whitespace-nowrap" title="Daily Streak">
+            <i data-lucide="flame" class="w-3.5 h-3.5"></i>
+            <span id="hdr-streak">1d</span>
+          </div>
+
+          <!-- Sound Toggle -->
+          <button id="mute-btn" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 transition" title="Toggle Sound Effects" aria-label="Toggle sound effects">
+            <i data-lucide="volume-2" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Web Tech Info Button -->
+          <button id="tech-info-btn" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 transition" title="Web Technology Stack" aria-label="Web Technology Stack">
+            <i data-lucide="code-2" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Mobile Menu Toggle -->
+          <button id="mobile-menu-btn" class="md:hidden p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200" aria-label="Toggle menu">
+            <i data-lucide="menu" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Navigation Drawer -->
+      <div id="mobile-nav" class="hidden md:hidden max-w-7xl mx-auto mt-2 glass-strong rounded-2xl p-2 grid grid-cols-2 gap-1.5">
+        <button data-tab="focus" class="nav-btn active px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 flex items-center justify-center gap-1.5">
+          <i data-lucide="timer" class="w-3.5 h-3.5"></i> Focus &amp; 3D
+        </button>
+        <button data-tab="tasks" class="nav-btn px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 flex items-center justify-center gap-1.5">
+          <i data-lucide="check-square" class="w-3.5 h-3.5"></i> Tasks
+        </button>
+        <button data-tab="rewards" class="nav-btn px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 flex items-center justify-center gap-1.5">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Rewards
+        </button>
+        <button data-tab="analytics" class="nav-btn px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 flex items-center justify-center gap-1.5">
+          <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i> Analytics
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Views -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col">
+      <!-- Floating 3D Controls Hint (Visible on Focus view) -->
+      <div id="orbit-hint" class="hidden lg:flex items-center gap-2 self-center text-[11px] text-slate-300/75 bg-slate-950/40 border border-white/10 backdrop-blur-md px-3 py-1 rounded-full mb-3 pointer-events-none">
+        <i data-lucide="mouse-pointer-2" class="w-3 h-3 text-cyan-300"></i>
+        Drag anywhere in open space to orbit the 3D Focus Core &bull; Completing tasks launches rewards
+      </div>
+
+      <!-- ==================== VIEW 1: FOCUS & 3D ==================== -->
+      <section id="view-focus" class="view-section view-enter flex-1 flex flex-col lg:grid lg:grid-cols-12 gap-5 items-stretch">
+        <!-- Left Panel: Timer Console -->
+        <div class="lg:col-span-5 interactive flex flex-col gap-4 justify-center">
+          <div class="glass-strong rounded-3xl p-5 sm:p-6 relative overflow-hidden">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <div class="flex items-center gap-2">
+                <span id="timer-status-dot" class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+                <span id="timer-mode-label" class="text-xs font-bold uppercase tracking-widest text-cyan-300">Deep Focus</span>
+              </div>
+              <button id="zen-toggle-btn" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 flex items-center gap-1.5 transition" title="Toggle Focus Spotlight">
+                <i data-lucide="maximize-2" class="w-3 h-3"></i>
+                <span id="zen-label">Zen Mode</span>
+              </button>
+            </div>
+
+            <!-- Mode Preset Pills -->
+            <div class="grid grid-cols-4 gap-1.5 bg-slate-950/60 p-1 rounded-xl border border-white/5 mb-5">
+              <button data-preset="25" data-label="Focus" class="preset-btn py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition bg-white/15 text-white">25m</button>
+              <button data-preset="50" data-label="Deep Work" class="preset-btn py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition text-slate-400 hover:text-white">50m</button>
+              <button data-preset="5" data-label="Short Break" class="preset-btn py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition text-slate-400 hover:text-white">5m</button>
+              <button data-preset="15" data-label="Long Break" class="preset-btn py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition text-slate-400 hover:text-white">15m</button>
+            </div>
+
+            <!-- Timer Readout -->
+            <div class="text-center my-4">
+              <div id="timer-display" class="timer-digits text-6xl sm:text-7xl font-extrabold text-white leading-none">25:00</div>
+              <p id="timer-subtitle" class="text-xs text-slate-400 mt-2">Ready to ignite your 3D Focus Core</p>
+            </div>
+
+            <!-- Progress Track -->
+            <div class="w-full h-2 rounded-full bg-slate-900/80 border border-white/5 overflow-hidden mb-5">
+              <div id="timer-progress-bar" class="progress-bar-fill h-full rounded-full" style="width: 0%"></div>
+            </div>
+
+            <!-- Custom Duration Slider -->
+            <div class="mb-5">
+              <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
+                <span>Custom Duration</span>
+                <span id="custom-min-label" class="font-semibold text-slate-200">25 min</span>
+              </div>
+              <input id="custom-min-slider" type="range" min="1" max="90" value="25" class="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+            </div>
+
+            <!-- Active Task Selector -->
+            <div class="mb-5">
+              <label for="active-task-select" class="block text-[11px] font-medium text-slate-400 mb-1.5">Linked Quest (Bonus +25% XP on finish)</label>
+              <select id="active-task-select" class="w-full bg-slate-950/75 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400">
+                <option value="">Free Focus Session</option>
+              </select>
+            </div>
+
+            <!-- Timer Action Controls -->
+            <div class="flex items-center gap-2.5">
+              <button id="timer-start-btn" class="accent-btn flex-1 py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-2">
+                <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                <span id="timer-start-label">Start Focus</span>
+              </button>
+              <button id="timer-reset-btn" class="py-3 px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 transition" title="Reset Timer" aria-label="Reset timer">
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+              </button>
+              <button id="timer-finish-btn" class="py-3 px-3.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-300 transition text-xs font-semibold flex items-center gap-1" title="Complete session now and earn rewards">
+                <i data-lucide="check" class="w-4 h-4"></i>
+                <span class="hidden sm:inline">Finish</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Live Stats Strip -->
+          <div class="grid grid-cols-3 gap-3 focus-side">
+            <div class="glass rounded-2xl p-3.5 text-center">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Today</div>
+              <div id="stat-today-min" class="text-lg font-extrabold text-white mt-0.5">0m</div>
+            </div>
+            <div class="glass rounded-2xl p-3.5 text-center">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Sessions</div>
+              <div id="stat-sessions" class="text-lg font-extrabold text-cyan-300 mt-0.5">0</div>
+            </div>
+            <div class="glass rounded-2xl p-3.5 text-center">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Quests Done</div>
+              <div id="stat-tasks-done" class="text-lg font-extrabold text-emerald-300 mt-0.5">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center Spacer letting the 3D Focus Core shine -->
+        <div class="hidden lg:flex lg:col-span-3 items-end justify-center pb-4 pointer-events-none">
+          <div class="glass rounded-2xl px-4 py-2.5 text-center float-slow">
+            <div class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">3D Focus Core</div>
+            <div id="core-status-text" class="text-xs font-bold text-white mt-0.5">Idle &bull; Crystal Icosahedron</div>
+          </div>
+        </div>
+
+        <!-- Right Panel: Quick Quest Queue & Atmosphere -->
+        <div class="lg:col-span-4 interactive flex flex-col gap-4 justify-center focus-side">
+          <div class="glass rounded-3xl p-5 flex flex-col max-h-[380px]">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="list-checks" class="w-4 h-4 text-cyan-300"></i>
+                Active Quests
+              </h2>
+              <button data-goto="tasks" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 flex items-center gap-0.5">
+                Manage <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <div id="quick-task-list" class="space-y-2 overflow-y-auto pr-1 flex-1"></div>
+            <button id="quick-add-btn" class="mt-3 w-full py-2 rounded-xl border border-dashed border-white/20 hover:border-cyan-400/50 hover:bg-white/5 text-xs font-semibold text-slate-300 flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add New Quest
+            </button>
+          </div>
+
+          <!-- Compact Atmosphere Switcher -->
+          <div class="glass rounded-3xl p-4">
+            <div class="flex items-center justify-between mb-2.5">
+              <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                <i data-lucide="palette" class="w-3.5 h-3.5 text-indigo-300"></i> 3D Atmosphere
+              </span>
+              <span id="active-core-badge" class="text-[10px] font-medium text-slate-400">Free Theme</span>
+            </div>
+            <div id="quick-theme-pills" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: TASKS (QUEST BOARD) ==================== -->
+      <section id="view-tasks" class="view-section hidden view-enter flex-1 interactive">
+        <div class="glass-strong rounded-3xl p-5 sm:p-7">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+            <div>
+              <h1 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">Quest Board</h1>
+              <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Every active task orbits your 3D Focus Core as an energy satellite.</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <span class="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-slate-300">
+                Active: <strong id="tasks-active-count" class="text-white">0</strong>
+              </span>
+              <span class="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-400/20 text-emerald-300">
+                Completed: <strong id="tasks-done-count">0</strong>
+              </span>
+            </div>
+          </div>
+
+          <!-- Add Task Form -->
+          <form id="task-form" class="bg-slate-950/55 border border-white/10 rounded-2xl p-4 mb-6 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div class="md:col-span-5">
+              <label for="task-title-input" class="block text-[11px] font-semibold text-slate-400 mb-1">Quest Title</label>
+              <input id="task-title-input" type="text" required maxlength="80" placeholder="e.g., Build responsive CSS Grid layout" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+            </div>
+            <div class="md:col-span-2">
+              <label for="task-category-input" class="block text-[11px] font-semibold text-slate-400 mb-1">Category</label>
+              <select id="task-category-input" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-400">
+                <option value="Coding">Coding</option>
+                <option value="Study">Study</option>
+                <option value="Design">Design</option>
+                <option value="Reading">Reading</option>
+                <option value="Planning">Planning</option>
+              </select>
+            </div>
+            <div class="md:col-span-2">
+              <label for="task-priority-input" class="block text-[11px] font-semibold text-slate-400 mb-1">Priority</label>
+              <select id="task-priority-input" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-400">
+                <option value="high">High (+120 XP)</option>
+                <option value="medium" selected>Medium (+75 XP)</option>
+                <option value="low">Low (+40 XP)</option>
+              </select>
+            </div>
+            <div class="md:col-span-1">
+              <label for="task-pomos-input" class="block text-[11px] font-semibold text-slate-400 mb-1">Est. Sets</label>
+              <input id="task-pomos-input" type="number" min="1" max="8" value="1" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-2.5 py-2.5 text-xs text-white text-center focus:outline-none focus:border-cyan-400" />
+            </div>
+            <div class="md:col-span-2">
+              <button type="submit" class="accent-btn w-full py-2.5 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i> Add Quest
+              </button>
+            </div>
+          </form>
+
+          <!-- Filter Bar -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button data-filter="all" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/15 text-white">All</button>
+              <button data-filter="active" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-white/10">Active</button>
+              <button data-filter="completed" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-white/10">Completed</button>
+              <button data-filter="high" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-300/80 hover:bg-rose-500/10">High Priority</button>
+            </div>
+            <div class="relative w-full sm:w-64">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input id="task-search-input" type="text" placeholder="Search quests..." class="w-full bg-slate-950/60 border border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+            </div>
+          </div>
+
+          <!-- Task List Container -->
+          <div id="full-task-list" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: REWARDS & SHOP ==================== -->
+      <section id="view-rewards" class="view-section hidden view-enter flex-1 interactive space-y-5">
+        <!-- Player Level Card -->
+        <div class="glass-strong rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <div class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style="background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 0 28px var(--accent-glow);">
+              <span id="rew-level-num" class="text-2xl font-extrabold text-slate-950">1</span>
+            </div>
+            <div>
+              <div class="text-xs font-semibold uppercase tracking-wider text-cyan-300">Productivity Rank</div>
+              <h2 id="rew-rank-title" class="text-xl font-extrabold text-white">Focus Apprentice</h2>
+              <div class="flex items-center gap-3 mt-1.5">
+                <div class="w-40 sm:w-56 h-2 rounded-full bg-slate-900 overflow-hidden border border-white/10">
+                  <div id="rew-xp-bar" class="progress-bar-fill h-full rounded-full" style="width: 25%"></div>
+                </div>
+                <span id="rew-xp-text" class="text-xs text-slate-300 font-medium">0 / 200 XP</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            <div class="bg-amber-500/10 border border-amber-400/25 rounded-2xl px-4 py-2.5 text-center">
+              <div class="text-[10px] uppercase tracking-wider text-amber-300/80 font-semibold">Balance</div>
+              <div class="text-xl font-extrabold text-amber-300 flex items-center gap-1.5">
+                <i data-lucide="coins" class="w-4 h-4"></i>
+                <span id="rew-coins">0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- 3D Core Geometries Shop -->
+          <div class="glass-strong rounded-3xl p-5 sm:p-6">
+            <h3 class="text-base font-bold text-white flex items-center gap-2 mb-1">
+              <i data-lucide="box" class="w-4 h-4 text-cyan-300"></i> 3D Focus Core Models
+            </h3>
+            <p class="text-xs text-slate-400 mb-4">Unlock and equip new procedural WebGL geometries.</p>
+            <div id="shop-cores-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+          </div>
+
+          <!-- 3D Atmosphere Themes Shop -->
+          <div class="glass-strong rounded-3xl p-5 sm:p-6">
+            <h3 class="text-base font-bold text-white flex items-center gap-2 mb-1">
+              <i data-lucide="palette" class="w-4 h-4 text-indigo-300"></i> 3D Atmosphere Themes
+            </h3>
+            <p class="text-xs text-slate-400 mb-4">Transform lighting, particles, and UI accents instantly.</p>
+            <div id="shop-themes-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+          </div>
+        </div>
+
+        <!-- Achievements Grid -->
+        <div class="glass-strong rounded-3xl p-5 sm:p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <i data-lucide="trophy" class="w-4 h-4 text-amber-300"></i> Achievements
+              </h3>
+              <p class="text-xs text-slate-400">Earned automatically as you focus, complete quests, and customize.</p>
+            </div>
+            <span id="ach-count-badge" class="text-xs font-bold px-3 py-1 rounded-full bg-white/10 text-white">0 / 6</span>
+          </div>
+          <div id="achievements-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: ANALYTICS ==================== -->
+      <section id="view-analytics" class="view-section hidden view-enter flex-1 interactive space-y-5">
+        <!-- KPI Row -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="glass-strong rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between text-slate-400 text-xs font-semibold mb-1.5">
+              <span>Focus Minutes</span>
+              <i data-lucide="clock" class="w-4 h-4 text-cyan-300"></i>
+            </div>
+            <div id="ana-total-min" class="text-2xl sm:text-3xl font-extrabold text-white">0</div>
+            <div class="text-[11px] text-slate-400 mt-1">All-time tracked time</div>
+          </div>
+          <div class="glass-strong rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between text-slate-400 text-xs font-semibold mb-1.5">
+              <span>Quests Completed</span>
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-300"></i>
+            </div>
+            <div id="ana-total-tasks" class="text-2xl sm:text-3xl font-extrabold text-white">0</div>
+            <div class="text-[11px] text-slate-400 mt-1">Completed tasks</div>
+          </div>
+          <div class="glass-strong rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between text-slate-400 text-xs font-semibold mb-1.5">
+              <span>Total XP Earned</span>
+              <i data-lucide="zap" class="w-4 h-4 text-amber-300"></i>
+            </div>
+            <div id="ana-total-xp" class="text-2xl sm:text-3xl font-extrabold text-white">0</div>
+            <div id="ana-level-sub" class="text-[11px] text-amber-300/90 mt-1">Level 1</div>
+          </div>
+          <div class="glass-strong rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between text-slate-400 text-xs font-semibold mb-1.5">
+              <span>Focus Sessions</span>
+              <i data-lucide="flame" class="w-4 h-4 text-rose-300"></i>
+            </div>
+            <div id="ana-total-sessions" class="text-2xl sm:text-3xl font-extrabold text-white">0</div>
+            <div id="ana-streak-sub" class="text-[11px] text-rose-300/90 mt-1">1 day streak</div>
+          </div>
+        </div>
+
+        <!-- Charts Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 glass-strong rounded-3xl p-5 sm:p-6">
+            <h3 class="text-sm font-bold text-white mb-1">Weekly Focus Output</h3>
+            <p class="text-xs text-slate-400 mb-4">Minutes focused across the last 7 days (updates live).</p>
+            <div class="relative h-64">
+              <canvas id="weekly-chart"></canvas>
+            </div>
+          </div>
+          <div class="lg:col-span-5 glass-strong rounded-3xl p-5 sm:p-6">
+            <h3 class="text-sm font-bold text-white mb-1">Quests by Category</h3>
+            <p class="text-xs text-slate-400 mb-4">Distribution of all tasks on your board.</p>
+            <div class="relative h-64">
+              <canvas id="category-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Activity Feed & Data Reset -->
+        <div class="glass-strong rounded-3xl p-5 sm:p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="activity" class="w-4 h-4 text-cyan-300"></i> Recent Activity Log
+            </h3>
+            <button id="open-reset-modal" class="text-xs font-semibold text-rose-300 hover:text-rose-200 px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-400/20 transition self-start sm:self-auto">
+              Reset Data
+            </button>
+          </div>
+          <div id="activity-log" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Subtle Footer -->
+    <footer id="app-footer" class="interactive px-4 py-3 text-center text-[11px] text-slate-400/80 focus-visible">
+      FocusFlow &bull; Interactive 3D Web Technology Demo &bull; Saved locally in your browser
+    </footer>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 right-4 sm:right-6 z-50 flex flex-col gap-2 pointer-events-none max-w-xs w-full"></div>
+
+  <!-- Web Tech Info Modal -->
+  <div id="tech-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-strong rounded-3xl p-6 max-w-lg w-full border border-white/15">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-extrabold text-white flex items-center gap-2">
+          <i data-lucide="cpu" class="w-5 h-5 text-cyan-300"></i> Web Technology Stack
+        </h3>
+        <button data-close-modal="tech-modal" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="space-y-3 text-xs text-slate-300 leading-relaxed">
+        <div class="p-3 rounded-xl bg-white/5 border border-white/10">
+          <div class="font-bold text-white mb-0.5">Three.js &amp; WebGL</div>
+          Procedural 3D Focus Core geometry, dynamic point lighting, orbital task satellites, particle starfield, and mouse/touch orbit controls rendered at 60 FPS with zero external textures.
+        </div>
+        <div class="p-3 rounded-xl bg-white/5 border border-white/10">
+          <div class="font-bold text-white mb-0.5">Web Audio API Synthesis</div>
+          Real-time oscillator chimes for session start, task completion, reward unlocks, and level-up fanfare — synthesized natively in the browser without audio files.
+        </div>
+        <div class="p-3 rounded-xl bg-white/5 border border-white/10">
+          <div class="font-bold text-white mb-0.5">Chart.js &amp; LocalStorage Persistence</div>
+          Live responsive analytics charts and client-side state persistence across reloads (safely guarded for sandboxed environments).
+        </div>
+        <div class="p-3 rounded-xl bg-white/5 border border-white/10">
+          <div class="font-bold text-white mb-0.5">CSS3 Glassmorphism &amp; Responsive Layout</div>
+          Hardware-accelerated backdrop filters, CSS custom properties for instant theme switching, and fluid Tailwind CSS layout adapting from mobile to desktop.
+        </div>
+      </div>
+      <button data-close-modal="tech-modal" class="mt-5 accent-btn w-full py-2.5 rounded-xl text-xs">Close</button>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Modal -->
+  <div id="reset-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-strong rounded-3xl p-6 max-w-sm w-full border border-white/15">
+      <h3 class="text-base font-extrabold text-white mb-2">Reset FocusFlow Data?</h3>
+      <p class="text-xs text-slate-300 leading-relaxed mb-5">
+        This will restore the default sample quests and reset your XP, coins, unlocked themes, and activity log back to zero.
+      </p>
+      <div class="flex gap-2.5">
+        <button data-close-modal="reset-modal" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white">Cancel</button>
+        <button id="confirm-reset-btn" class="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-xs font-bold text-white">Yes, Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       STATE & CONFIGURATION
+       ===================================================================== */
+    const STORAGE_KEY = 'focusflow_3d_state_v1';
+
+    const THEMES = {
+      indigo: {
+        id: 'indigo',
+        name: 'Cyber Indigo',
+        cost: 0,
+        bgA: '#070a14', bgB: '#0f162d', bgC: '#1a1142',
+        accent: '#6366f1', accent2: '#22d3ee', glow: 'rgba(99, 102, 241, 0.38)',
+        coreHex: 0x6366f1, rimHex: 0x22d3ee, particleHex: 0x818cf8,
+        swatch: 'linear-gradient(135deg, #6366f1, #22d3ee)'
+      },
+      aurora: {
+        id: 'aurora',
+        name: 'Aurora Mint',
+        cost: 120,
+        bgA: '#051014', bgB: '#09212a', bgC: '#0e2d2c',
+        accent: '#10b981', accent2: '#38bdf8', glow: 'rgba(16, 185, 129, 0.38)',
+        coreHex: 0x10b981, rimHex: 0x38bdf8, particleHex: 0x34d399,
+        swatch: 'linear-gradient(135deg, #10b981, #38bdf8)'
+      },
+      solar: {
+        id: 'solar',
+        name: 'Solar Flare',
+        cost: 150,
+        bgA: '#140907', bgB: '#28130d', bgC: '#36190f',
+        accent: '#f59e0b', accent2: '#f43f5e', glow: 'rgba(245, 158, 11, 0.38)',
+        coreHex: 0xf59e0b, rimHex: 0xf43f5e, particleHex: 0xfb923c,
+        swatch: 'linear-gradient(135deg, #f59e0b, #f43f5e)'
+      },
+      amethyst: {
+        id: 'amethyst',
+        name: 'Amethyst Dusk',
+        cost: 200,
+        bgA: '#0d0618', bgB: '#1d0d33', bgC: '#2b1240',
+        accent: '#a855f7', accent2: '#ec4899', glow: 'rgba(168, 85, 247, 0.38)',
+        coreHex: 0xa855f7, rimHex: 0xec4899, particleHex: 0xc084fc,
+        swatch: 'linear-gradient(135deg, #a855f7, #ec4899)'
+      }
+    };
+
+    const CORES = {
+      icosahedron: { id: 'icosahedron', name: 'Crystal Icosahedron', desc: 'Balanced geometric core', cost: 0 },
+      torusKnot: { id: 'torusKnot', name: 'Torus Reactor', desc: 'Interlocked flow knot', cost: 100 },
+      octahedron: { id: 'octahedron', name: 'Quantum Octa', desc: 'Razor-sharp diamond prism', cost: 180 },
+      dodecahedron: { id: 'dodecahedron', name: 'Starlight Dodeca', desc: '12-faced harmonic orb', cost: 260 }
+    };
+
+    const ACHIEVEMENTS = [
+      { id: 'first_quest', name: 'First Spark', desc: 'Complete your first quest', icon: 'sparkles', check: (s) => s.stats.tasksCompleted >= 1 },
+      { id: 'focus_starter', name: 'Time Weaver', desc: 'Finish 1 focus session', icon: 'timer', check: (s) => s.stats.sessionsCompleted >= 1 },
+      { id: 'quest_slayer', name: 'Quest Slayer', desc: 'Complete 5 quests', icon: 'sword', check: (s) => s.stats.tasksCompleted >= 5 },
+      { id: 'collector', name: 'Customizer', desc: 'Unlock a theme or 3D core', icon: 'palette', check: (s) => (s.unlockedThemes.length > 1 || s.unlockedCores.length > 1) },
+      { id: 'level_2', name: 'Rising Flow', desc: 'Reach Level 2', icon: 'trending-up', check: (s) => getLevelInfo(s.xp).level >= 2 },
+      { id: 'deep_hour', name: 'Deep Diver', desc: 'Log 60+ focus minutes', icon: 'flame', check: (s) => s.stats.totalFocusMinutes >= 60 }
+    ];
+
+    const RANKS = [
+      'Focus Apprentice',
+      'Momentum Builder',
+      'Deep Work Architect',
+      'Flow State Master',
+      'Productivity Legend'
+    ];
+
+    const PRIORITY_XP = { high: 120, medium: 75, low: 40 };
+    const PRIORITY_COINS = { high: 45, medium: 28, low: 15 };
+    const PRIORITY_COLOR = { high: '#fb7185', medium: '#fbbf24', low: '#34d399' };
+    const PRIORITY_HEX = { high: 0xfb7185, medium: 0xfbbf24, low: 0x34d399 };
+
+    function createDefaultState() {
+      const todayIdx = new Date().getDay(); // 0=Sun..6=Sat
+      const weekly = [0, 0, 0, 0, 0, 0, 0];
+      return {
+        xp: 0,
+        coins: 120, // starter coins so user can test shop right away or earn more
+        streak: 1,
+        activeTheme: 'indigo',
+        activeCore: 'icosahedron',
+        unlockedThemes: ['indigo'],
+        unlockedCores: ['icosahedron'],
+        unlockedAchievements: [],
+        muted: false,
+        tasks: [
+          { id: 't1', title: 'Build responsive CSS Grid layout', category: 'Coding', priority: 'high', pomos: 2, completed: false, createdAt: Date.now() },
+          { id: 't2', title: 'Review JavaScript Promises & Async/Await', category: 'Study', priority: 'medium', pomos: 1, completed: false, createdAt: Date.now() },
+          { id: 't3', title: 'Sketch REST API endpoints', category: 'Planning', priority: 'medium', pomos: 1, completed: false, createdAt: Date.now() },
+          { id: 't4', title: 'Read Web Accessibility (WCAG) checklist', category: 'Reading', priority: 'low', pomos: 1, completed: false, createdAt: Date.now() }
+        ],
+        stats: {
+          totalFocusMinutes: 0,
+          todayMinutes: 0,
+          sessionsCompleted: 0,
+          tasksCompleted: 0,
+          weeklyMinutes: weekly, // Sun..Sat
+          todayDayIdx: todayIdx
+        },
+        activity: [
+          { id: 'a0', text: 'Welcome to FocusFlow! Orbit the 3D Core and complete a quest to earn XP.', time: 'Just now', type: 'info' }
+        ]
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createDefaultState();
+        const parsed = JSON.parse(raw);
+        return Object.assign(createDefaultState(), parsed);
+      } catch (e) {
+        return createDefaultState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        // Ignore storage errors inside restricted iframes
+      }
+    }
+
+    let state = loadState();
+    let currentTab = 'focus';
+    let currentFilter = 'all';
+    let searchQuery = '';
+    let zenMode = false;
+
+    // Timer Runtime State
+    let timer = {
+      durationSec: 25 * 60,
+      remainingSec: 25 * 60,
+      running: false,
+      label: 'Focus',
+      isBreak: false,
+      intervalId: null,
+      activeTaskId: ''
+    };
+
+    function getLevelInfo(xp) {
+      // Progressive XP per level: 200, 300, 400, ...
+      let level = 1;
+      let needed = 200;
+      let rem = xp;
+      while (rem >= needed) {
+        rem -= needed;
+        level++;
+        needed = 200 + (level - 1) * 100;
+      }
+      return { level, current: rem, needed, pct: Math.min(100, Math.round((rem / needed) * 100)) };
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    /* =====================================================================
+       WEB AUDIO API SYNTHESIZER
+       ===================================================================== */
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (state.muted) return null;
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, duration = 0.16, type = 'sine', vol = 0.08, delay = 0) {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.03);
+    }
+
+    function sfxClick() { playTone(520, 0.07, 'triangle', 0.05); }
+    function sfxStart() { playTone(440, 0.12, 'sine', 0.07, 0); playTone(660, 0.18, 'sine', 0.07, 0.08); }
+    function sfxComplete() {
+      playTone(523.25, 0.16, 'triangle', 0.08, 0);
+      playTone(659.25, 0.16, 'triangle', 0.08, 0.09);
+      playTone(783.99, 0.28, 'sine', 0.09, 0.18);
+    }
+    function sfxLevelUp() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => playTone(f, 0.26, 'triangle', 0.09, i * 0.09));
+    }
+
+    /* =====================================================================
+       TOASTS & REWARDS
+       ===================================================================== */
+    function showToast(msg, variant = 'accent') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const borderMap = {
+        accent: 'border-cyan-400/40',
+        success: 'border-emerald-400/40',
+        gold: 'border-amber-400/40',
+        error: 'border-rose-400/40'
+      };
+      el.className = `glass-strong pointer-events-auto rounded-2xl px-4 py-3 text-xs font-semibold text-white border ${borderMap[variant] || borderMap.accent} shadow-2xl flex items-center gap-2.5 transform translate-y-3 opacity-0 transition-all duration-300`;
+      el.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background: var(--accent-2)"></span><span>${escapeHtml(msg)}</span>`;
+      container.appendChild(el);
+      requestAnimationFrame(() => {
+        el.classList.remove('translate-y-3', 'opacity-0');
+      });
+      setTimeout(() => {
+        el.classList.add('translate-y-3', 'opacity-0');
+        setTimeout(() => el.remove(), 320);
+      }, 3400);
+    }
+
+    function burstConfetti(intensity = 1) {
+      if (typeof confetti !== 'function') return;
+      const t = THEMES[state.activeTheme] || THEMES.indigo;
+      confetti({
+        particleCount: Math.round(55 * intensity),
+        spread: 72,
+        origin: { y: 0.58 },
+        colors: [t.accent, t.accent2, '#fbbf24', '#34d399', '#f8fafc']
+      });
+    }
+
+    function logActivity(text, type = 'info') {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      state.activity.unshift({ id: 'a' + Date.now() + Math.random(), text, time: timeStr, type });
+      if (state.activity.length > 25) state.activity.pop();
+    }
+
+    function grantReward(xpGain, coinGain, reason) {
+      const prevLv = getLevelInfo(state.xp).level;
+      state.xp += xpGain;
+      state.coins += coinGain;
+      const newLv = getLevelInfo(state.xp).level;
+      logActivity(`${reason} (+${xpGain} XP, +${coinGain} Coins)`, 'reward');
+      if (newLv > prevLv) {
+        sfxLevelUp();
+        burstConfetti(1.6);
+        pulseThreeCore(1.8);
+        showToast(`Level Up! You reached Level ${newLv}!`, 'gold');
+        logActivity(`Reached Level ${newLv} (${RANKS[Math.min(newLv - 1, RANKS.length - 1)]})`, 'level');
+      } else {
+        sfxComplete();
+        pulseThreeCore(1.0);
+      }
+      checkAchievements();
+      saveState();
+      renderAll();
+    }
+
+    function checkAchievements() {
+      let newlyUnlocked = [];
+      ACHIEVEMENTS.forEach(a => {
+        if (!state.unlockedAchievements.includes(a.id) && a.check(state)) {
+          state.unlockedAchievements.push(a.id);
+          newlyUnlocked.push(a);
+          logActivity(`Unlocked achievement: ${a.name}`, 'ach');
+        }
+      });
+      newlyUnlocked.forEach(a => {
+        showToast(`Achievement Unlocked: ${a.name}!`, 'gold');
+      });
+    }
+
+    /* =====================================================================
+       THEME APPLICATION
+       ===================================================================== */
+    function applyTheme(themeId) {
+      const t = THEMES[themeId] || THEMES.indigo;
+      const r = document.documentElement.style;
+      r.setProperty('--bg-a', t.bgA);
+      r.setProperty('--bg-b', t.bgB);
+      r.setProperty('--bg-c', t.bgC);
+      r.setProperty('--accent', t.accent);
+      r.setProperty('--accent-2', t.accent2);
+      r.setProperty('--accent-glow', t.glow);
+      updateThreeTheme(t);
+      if (weeklyChart || categoryChart) updateCharts();
+    }
+
+    /* =====================================================================
+       THREE.JS DYNAMIC 3D SCENE
+       ===================================================================== */
+    let scene, camera, renderer;
+    let coreGroup, coreMesh, coreWire, ring1, ring2, ring3, progressRing;
+    let satellitesGroup, particlesMesh;
+    let corePointLight, rimLight;
+    let threePulse = 0;
+    let isDragging = false;
+    let prevPointer = { x: 0, y: 0 };
+    let targetRot = { x: 0.18, y: 0 };
+    let currentRot = { x: 0.18, y: 0 };
+    let clock;
+
+    function createCoreGeometry(coreId) {
+      switch (coreId) {
+        case 'torusKnot': return new THREE.TorusKnotGeometry(1.15, 0.34, 110, 16);
+        case 'octahedron': return new THREE.OctahedronGeometry(1.65, 0);
+        case 'dodecahedron': return new THREE.DodecahedronGeometry(1.55, 0);
+        case 'icosahedron':
+        default: return new THREE.IcosahedronGeometry(1.5, 1);
+      }
+    }
+
+    function initThree() {
+      const canvas = document.getElementById('three-bg');
+      if (typeof THREE === 'undefined' || !canvas) return;
+
+      clock = new THREE.Clock();
+      scene = new THREE.Scene();
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 100);
+      camera.position.set(0, 0.4, 8.8);
+
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h);
+
+      // Lighting
+      const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+      scene.add(ambient);
+
+      const t = THEMES[state.activeTheme] || THEMES.indigo;
+      corePointLight = new THREE.PointLight(t.coreHex, 2.2, 24);
+      corePointLight.position.set(3, 3, 4);
+      scene.add(corePointLight);
+
+      rimLight = new THREE.PointLight(t.rimHex, 1.8, 22);
+      rimLight.position.set(-4, -2, 3);
+      scene.add(rimLight);
+
+      const topLight = new THREE.DirectionalLight(0xffffff, 0.65);
+      topLight.position.set(0, 6, 3);
+      scene.add(topLight);
+
+      // Main Focus Core Group
+      coreGroup = new THREE.Group();
+      scene.add(coreGroup);
+
+      const geom = createCoreGeometry(state.activeCore);
+      const mat = new THREE.MeshStandardMaterial({
+        color: t.coreHex,
+        emissive: t.coreHex,
+        emissiveIntensity: 0.28,
+        roughness: 0.18,
+        metalness: 0.65,
+        flatShading: true
+      });
+      coreMesh = new THREE.Mesh(geom, mat);
+      coreGroup.add(coreMesh);
+
+      const wireMat = new THREE.MeshBasicMaterial({
+        color: t.rimHex,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.36
+      });
+      coreWire = new THREE.Mesh(geom.clone(), wireMat);
+      coreWire.scale.setScalar(1.06);
+      coreGroup.add(coreWire);
+
+      // Orbital Energy Rings
+      const r1Geo = new THREE.TorusGeometry(2.35, 0.025, 16, 100);
+      const r1Mat = new THREE.MeshBasicMaterial({ color: t.rimHex, transparent: true, opacity: 0.55 });
+      ring1 = new THREE.Mesh(r1Geo, r1Mat);
+      ring1.rotation.x = Math.PI / 2.4;
+      coreGroup.add(ring1);
+
+      const r2Geo = new THREE.TorusGeometry(2.85, 0.018, 12, 100);
+      const r2Mat = new THREE.MeshBasicMaterial({ color: t.coreHex, transparent: true, opacity: 0.38 });
+      ring2 = new THREE.Mesh(r2Geo, r2Mat);
+      ring2.rotation.x = -Math.PI / 3;
+      ring2.rotation.y = Math.PI / 5;
+      coreGroup.add(ring2);
+
+      const r3Geo = new THREE.TorusGeometry(3.35, 0.012, 12, 120);
+      const r3Mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.15 });
+      ring3 = new THREE.Mesh(r3Geo, r3Mat);
+      ring3.rotation.x = Math.PI / 2.1;
+      coreGroup.add(ring3);
+
+      // Dynamic Timer Progress Ring
+      const prGeo = new THREE.TorusGeometry(2.05, 0.045, 16, 96);
+      const prMat = new THREE.MeshBasicMaterial({ color: t.rimHex, transparent: true, opacity: 0.85 });
+      progressRing = new THREE.Mesh(prGeo, prMat);
+      coreGroup.add(progressRing);
+
+      // Task Satellites Group
+      satellitesGroup = new THREE.Group();
+      scene.add(satellitesGroup);
+      rebuildSatellites();
+
+      // Ambient Particle Starfield
+      const pCount = 260;
+      const positions = new Float32Array(pCount * 3);
+      for (let i = 0; i < pCount; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 28;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 20;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 18 - 3;
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const pMat = new THREE.PointsMaterial({
+        color: t.particleHex,
+        size: 0.09,
+        transparent: true,
+        opacity: 0.72
+      });
+      particlesMesh = new THREE.Points(pGeo, pMat);
+      scene.add(particlesMesh);
+
+      // Drag & Parallax Controls
+      canvas.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        prevPointer = { x: e.clientX, y: e.clientY };
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (isDragging) {
+          const dx = e.clientX - prevPointer.x;
+          const dy = e.clientY - prevPointer.y;
+          targetRot.y += dx * 0.007;
+          targetRot.x = Math.max(-1.0, Math.min(1.0, targetRot.x + dy * 0.005));
+          prevPointer = { x: e.clientX, y: e.clientY };
+        } else {
+          // Subtle parallax tilt
+          const nx = (e.clientX / window.innerWidth) * 2 - 1;
+          const ny = (e.clientY / window.innerHeight) * 2 - 1;
+          if (coreGroup) {
+            camera.position.x += (nx * 0.75 - camera.position.x) * 0.04;
+            camera.position.y += (-ny * 0.45 + 0.35 - camera.position.y) * 0.04;
+            camera.lookAt(0, 0, 0);
+          }
+        }
+      });
+      window.addEventListener('pointerup', () => { isDragging = false; });
+      window.addEventListener('resize', onThreeResize);
+
+      animateThree();
+    }
+
+    function onThreeResize() {
+      if (!renderer || !camera) return;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+
+    function updateThreeTheme(t) {
+      if (!coreMesh) return;
+      coreMesh.material.color.setHex(t.coreHex);
+      coreMesh.material.emissive.setHex(t.coreHex);
+      coreWire.material.color.setHex(t.rimHex);
+      ring1.material.color.setHex(t.rimHex);
+      ring2.material.color.setHex(t.coreHex);
+      progressRing.material.color.setHex(t.rimHex);
+      corePointLight.color.setHex(t.coreHex);
+      rimLight.color.setHex(t.rimHex);
+      particlesMesh.material.color.setHex(t.particleHex);
+    }
+
+    function swapCoreGeometry(coreId) {
+      if (!coreMesh || !coreWire) return;
+      const oldGeo = coreMesh.geometry;
+      const oldWireGeo = coreWire.geometry;
+      const newGeo = createCoreGeometry(coreId);
+      coreMesh.geometry = newGeo;
+      coreWire.geometry = newGeo.clone();
+      oldGeo.dispose();
+      oldWireGeo.dispose();
+      pulseThreeCore(1.2);
+    }
+
+    function rebuildSatellites() {
+      if (!satellitesGroup) return;
+      while (satellitesGroup.children.length > 0) {
+        const child = satellitesGroup.children[0];
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) child.material.dispose();
+        satellitesGroup.remove(child);
+      }
+      const activeTasks = state.tasks.filter(t => !t.completed).slice(0, 10);
+      activeTasks.forEach((task, idx) => {
+        const geo = new THREE.OctahedronGeometry(0.22, 0);
+        const col = PRIORITY_HEX[task.priority] || 0x38bdf8;
+        const mat = new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.45,
+          roughness: 0.25,
+          metalness: 0.5
+        });
+        const sat = new THREE.Mesh(geo, mat);
+        sat.userData = {
+          angle: (idx / Math.max(1, activeTasks.length)) * Math.PI * 2,
+          radius: 3.1 + (idx % 3) * 0.42,
+          speed: 0.26 + (idx % 4) * 0.06,
+          yAmp: 0.45 + (idx % 2) * 0.35,
+          phase: idx * 1.15
+        };
+        satellitesGroup.add(sat);
+      });
+    }
+
+    function pulseThreeCore(strength = 1.0) {
+      threePulse = Math.max(threePulse, strength);
+    }
+
+    function animateThree() {
+      requestAnimationFrame(animateThree);
+      if (!renderer || !scene || !camera) return;
+
+      const dt = clock.getDelta();
+      const elapsed = clock.elapsedTime;
+      const speedMult = timer.running ? 2.15 : 1.0;
+
+      // Decay celebration pulse
+      threePulse = Math.max(0, threePulse - dt * 1.8);
+      const pulseScale = 1 + Math.sin(elapsed * 2.2) * 0.03 + threePulse * 0.14;
+
+      // Smooth orbit damping
+      currentRot.x += (targetRot.x - currentRot.x) * 0.08;
+      currentRot.y += (targetRot.y - currentRot.y) * 0.08;
+      if (!isDragging) {
+        targetRot.y += dt * 0.14 * speedMult;
+      }
+
+      coreGroup.rotation.y = currentRot.y;
+      coreGroup.rotation.x = currentRot.x;
+      coreGroup.scale.setScalar(pulseScale);
+      coreGroup.position.y = Math.sin(elapsed * 1.3) * 0.14;
+
+      // Dim opacity slightly on non-focus tabs so text is effortless to read
+      const targetDim = currentTab === 'focus' ? 1.0 : 0.45;
+      coreMesh.material.emissiveIntensity = (timer.running ? 0.55 : 0.26) + threePulse * 0.6;
+      coreWire.material.opacity = (timer.running ? 0.55 : 0.32) * targetDim;
+
+      ring1.rotation.z += dt * 0.4 * speedMult;
+      ring2.rotation.y -= dt * 0.32 * speedMult;
+      ring3.rotation.z += dt * 0.12;
+
+      // Animate progress ring based on timer completion
+      const pct = timer.durationSec > 0 ? (timer.durationSec - timer.remainingSec) / timer.durationSec : 0;
+      progressRing.rotation.z = elapsed * (timer.running ? 0.85 : 0.2);
+      progressRing.scale.setScalar(0.95 + pct * 0.25);
+      progressRing.material.opacity = (timer.running ? 0.9 : 0.35) * targetDim;
+
+      // Orbit Task Satellites
+      satellitesGroup.children.forEach((sat) => {
+        const d = sat.userData;
+        d.angle += dt * d.speed * speedMult;
+        sat.position.set(
+          Math.cos(d.angle) * d.radius,
+          Math.sin(elapsed * 1.6 + d.phase) * d.yAmp,
+          Math.sin(d.angle) * d.radius
+        );
+        sat.rotation.x += dt * 1.2;
+        sat.rotation.y += dt * 0.9;
+      });
+
+      particlesMesh.rotation.y += dt * 0.025;
+      renderer.render(scene, camera);
+    }
+
+    /* =====================================================================
+       TIMER LOGIC
+       ===================================================================== */
+    function formatMMSS(sec) {
+      const s = Math.max(0, Math.round(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function updateTimerUI() {
+      const display = document.getElementById('timer-display');
+      const bar = document.getElementById('timer-progress-bar');
+      const startLabel = document.getElementById('timer-start-label');
+      const startBtn = document.getElementById('timer-start-btn');
+      const subtitle = document.getElementById('timer-subtitle');
+      const dot = document.getElementById('timer-status-dot');
+      const coreStatus = document.getElementById('core-status-text');
+      const modeLabel = document.getElementById('timer-mode-label');
+
+      display.textContent = formatMMSS(timer.remainingSec);
+      const pct = timer.durationSec > 0 ? ((timer.durationSec - timer.remainingSec) / timer.durationSec) * 100 : 0;
+      bar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+      modeLabel.textContent = timer.label;
+
+      if (timer.running) {
+        startLabel.textContent = 'Pause';
+        startBtn.querySelector('i')?.setAttribute('data-lucide', 'pause');
+        subtitle.textContent = timer.isBreak ? 'Recharging energy — breathe & stretch' : 'Deep Focus active — core accelerating';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+        coreStatus.textContent = `Active • ${CORES[state.activeCore]?.name || 'Focus Core'}`;
+      } else {
+        startLabel.textContent = timer.remainingSec < timer.durationSec ? 'Resume' : 'Start Focus';
+        startBtn.querySelector('i')?.setAttribute('data-lucide', 'play');
+        subtitle.textContent = timer.remainingSec < timer.durationSec ? 'Paused — ready when you are' : 'Ready to ignite your 3D Focus Core';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-cyan-400';
+        coreStatus.textContent = `Idle • ${CORES[state.activeCore]?.name || 'Focus Core'}`;
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function setTimerDuration(minutes, label = 'Focus', isBreak = false) {
+      pauseTimer();
+      timer.durationSec = Math.max(60, Math.round(minutes * 60));
+      timer.remainingSec = timer.durationSec;
+      timer.label = label;
+      timer.isBreak = isBreak;
+      document.getElementById('custom-min-slider').value = Math.min(90, Math.max(1, Math.round(minutes)));
+      document.getElementById('custom-min-label').textContent = `${Math.round(minutes)} min`;
+      updateTimerUI();
+    }
+
+    function startTimer() {
+      if (timer.running) return;
+      if (timer.remainingSec <= 0) timer.remainingSec = timer.durationSec;
+      timer.running = true;
+      sfxStart();
+      pulseThreeCore(0.6);
+      clearInterval(timer.intervalId);
+      timer.intervalId = setInterval(() => {
+        timer.remainingSec -= 1;
+        if (timer.remainingSec <= 0) {
+          timer.remainingSec = 0;
+          completeTimerSession();
+        } else {
+          updateTimerUI();
+        }
+      }, 1000);
+      updateTimerUI();
+    }
+
+    function pauseTimer() {
+      timer.running = false;
+      clearInterval(timer.intervalId);
+      timer.intervalId = null;
+      updateTimerUI();
+    }
+
+    function resetTimer() {
+      pauseTimer();
+      timer.remainingSec = timer.durationSec;
+      sfxClick();
+      updateTimerUI();
+    }
+
+    function completeTimerSession() {
+      pauseTimer();
+      const mins = Math.max(1, Math.round(timer.durationSec / 60));
+      if (timer.isBreak) {
+        burstConfetti(0.5);
+        showToast('Break complete! Ready for the next focus sprint.', 'accent');
+        logActivity(`Finished ${mins}m ${timer.label}`, 'info');
+        timer.remainingSec = timer.durationSec;
+        saveState();
+        renderAll();
+        return;
+      }
+
+      // Focus session reward calculation
+      let xpGain = mins * 4;
+      let coinGain = Math.max(10, Math.round(mins * 1.4));
+      let reason = `Completed ${mins}m focus session`;
+      if (timer.activeTaskId) {
+        const task = state.tasks.find(t => t.id === timer.activeTaskId);
+        if (task) {
+          xpGain = Math.round(xpGain * 1.25);
+          reason += ` on "${task.title}"`;
+        }
+      }
+
+      const dayIdx = new Date().getDay();
+      state.stats.totalFocusMinutes += mins;
+      state.stats.todayMinutes += mins;
+      state.stats.sessionsCompleted += 1;
+      state.stats.weeklyMinutes[dayIdx] = (state.stats.weeklyMinutes[dayIdx] || 0) + mins;
+
+      burstConfetti(1.1);
+      showToast(`Session complete! +${xpGain} XP & +${coinGain} Coins`, 'success');
+      grantReward(xpGain, coinGain, reason);
+
+      timer.remainingSec = timer.durationSec;
+      updateTimerUI();
+    }
+
+    /* =====================================================================
+       CHARTS (Chart.js)
+       ===================================================================== */
+    let weeklyChart = null;
+    let categoryChart = null;
+
+    function updateCharts() {
+      if (typeof Chart === 'undefined') return;
+      const t = THEMES[state.activeTheme] || THEMES.indigo;
+      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const wCanvas = document.getElementById('weekly-chart');
+      const cCanvas = document.getElementById('category-chart');
+      if (!wCanvas || !cCanvas) return;
+
+      const weeklyData = state.stats.weeklyMinutes || [0, 0, 0, 0, 0, 0, 0];
+      if (!weeklyChart) {
+        weeklyChart = new Chart(wCanvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: days,
+            datasets: [{
+              label: 'Focus Minutes',
+              data: weeklyData,
+              backgroundColor: t.accent,
+              borderRadius: 8,
+              borderSkipped: false
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: 'rgba(15,23,42,0.92)',
+                borderColor: 'rgba(255,255,255,0.12)',
+                borderWidth: 1
+              }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 11 } } },
+              y: { beginAtZero: true, grid: { color: 'rgba(148,163,184,0.12)' }, ticks: { color: '#94a3b8', font: { size: 11 } } }
+            }
+          }
+        });
+      } else {
+        weeklyChart.data.datasets[0].data = weeklyData;
+        weeklyChart.data.datasets[0].backgroundColor = t.accent;
+        weeklyChart.update();
+      }
+
+      const counts = {};
+      state.tasks.forEach(tk => {
+        counts[tk.category] = (counts[tk.category] || 0) + 1;
+      });
+      const catLabels = Object.keys(counts).length ? Object.keys(counts) : ['No Quests'];
+      const catData = Object.keys(counts).length ? Object.values(counts) : [1];
+      const palette = [t.accent, t.accent2, '#34d399', '#fbbf24', '#fb7185', '#c084fc'];
+
+      if (!categoryChart) {
+        categoryChart = new Chart(cCanvas.getContext('2d'), {
+          type: 'doughnut',
+          data: {
+            labels: catLabels,
+            datasets: [{
+              data: catData,
+              backgroundColor: palette,
+              borderColor: 'rgba(15,23,42,0.9)',
+              borderWidth: 3
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '64%',
+            plugins: {
+              legend: {
+                position: 'bottom',
+                labels: { color: '#cbd5e1', font: { size: 11 }, boxWidth: 12, padding: 12 }
+              }
+            }
+          }
+        });
+      } else {
+        categoryChart.data.labels = catLabels;
+        categoryChart.data.datasets[0].data = catData;
+        categoryChart.data.datasets[0].backgroundColor = palette;
+        categoryChart.update();
+      }
+    }
+
+    /* =====================================================================
+       RENDERING
+       ===================================================================== */
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById(`view-${tab}`);
+      if (target) {
+        target.classList.remove('hidden');
+        target.classList.remove('view-enter');
+        void target.offsetWidth;
+        target.classList.add('view-enter');
+      }
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      document.getElementById('mobile-nav').classList.add('hidden');
+      document.getElementById('orbit-hint').classList.toggle('lg:hidden', tab !== 'focus');
+      if (tab === 'analytics') {
+        setTimeout(() => updateCharts(), 50);
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderHeaderStats() {
+      const lv = getLevelInfo(state.xp);
+      document.getElementById('hdr-level').textContent = `Lv. ${lv.level}`;
+      document.getElementById('hdr-xp-bar').style.width = `${lv.pct}%`;
+      document.getElementById('hdr-xp-text').textContent = `${lv.current}/${lv.needed}`;
+      document.getElementById('hdr-coins').textContent = state.coins;
+      document.getElementById('hdr-streak').textContent = `${state.streak}d`;
+
+      const activeCount = state.tasks.filter(t => !t.completed).length;
+      document.getElementById('nav-task-badge').textContent = activeCount;
+      document.getElementById('stat-today-min').textContent = `${state.stats.todayMinutes}m`;
+      document.getElementById('stat-sessions').textContent = state.stats.sessionsCompleted;
+      document.getElementById('stat-tasks-done').textContent = state.stats.tasksCompleted;
+
+      const muteBtn = document.getElementById('mute-btn');
+      muteBtn.innerHTML = `<i data-lucide="${state.muted ? 'volume-x' : 'volume-2'}" class="w-4 h-4"></i>`;
+    }
+
+    function renderActiveTaskSelect() {
+      const sel = document.getElementById('active-task-select');
+      const activeTasks = state.tasks.filter(t => !t.completed);
+      const prevVal = timer.activeTaskId;
+      sel.innerHTML = `<option value="">Free Focus Session</option>` +
+        activeTasks.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.title)} (${escapeHtml(t.category)})</option>`).join('');
+      if (activeTasks.some(t => t.id === prevVal)) {
+        sel.value = prevVal;
+      } else {
+        sel.value = '';
+        timer.activeTaskId = '';
+      }
+    }
+
+    function renderQuickTasks() {
+      const box = document.getElementById('quick-task-list');
+      const active = state.tasks.filter(t => !t.completed).slice(0, 5);
+      if (!active.length) {
+        box.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">All quests completed! Add a new quest to launch a 3D satellite.</div>`;
+        return;
+      }
+      box.innerHTML = active.map(t => {
+        const dotCol = PRIORITY_COLOR[t.priority] || '#38bdf8';
+        return `
+          <div class="group flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/50 border border-white/10 hover:border-cyan-400/35 transition">
+            <button data-complete-id="${escapeHtml(t.id)}" class="w-5 h-5 rounded-md border border-slate-500 hover:border-emerald-400 hover:bg-emerald-500/20 flex items-center justify-center shrink-0 transition" title="Complete Quest">
+              <i data-lucide="check" class="w-3 h-3 text-transparent group-hover:text-emerald-300"></i>
+            </button>
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-semibold text-white truncate">${escapeHtml(t.title)}</div>
+              <div class="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                <span class="w-1.5 h-1.5 rounded-full" style="background:${dotCol}"></span>
+                <span>${escapeHtml(t.category)}</span>
+                <span>&bull;</span>
+                <span class="text-amber-300/90">+${PRIORITY_XP[t.priority] * t.pomos} XP</span>
+              </div>
+            </div>
+            <button data-focus-id="${escapeHtml(t.id)}" class="p-1.5 rounded-lg bg-white/5 hover:bg-cyan-500/20 text-cyan-300 transition shrink-0" title="Link to Timer">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>`;
+      }).join('');
+    }
+
+    function renderQuickThemes() {
+      const box = document.getElementById('quick-theme-pills');
+      box.innerHTML = Object.values(THEMES).map(t => {
+        const unlocked = state.unlockedThemes.includes(t.id);
+        const active = state.activeTheme === t.id;
+        return `
+          <button data-quick-theme="${t.id}" class="relative rounded-xl p-2 border transition text-left ${active ? 'border-white bg-white/15' : 'border-white/10 bg-slate-950/50 hover:bg-white/10'}">
+            <div class="h-4 rounded-md mb-1.5" style="background:${t.swatch}"></div>
+            <div class="text-[10px] font-bold text-white truncate">${t.name.split(' ')[0]}</div>
+            <div class="text-[9px] text-slate-400">${active ? 'Active' : (unlocked ? 'Ready' : `${t.cost} c`)}</div>
+          </button>`;
+      }).join('');
+      const badge = document.getElementById('active-core-badge');
+      badge.textContent = CORES[state.activeCore]?.name || 'Focus Core';
+    }
+
+    function renderFullTasks() {
+      const list = document.getElementById('full-task-list');
+      const activeCount = state.tasks.filter(t => !t.completed).length;
+      const doneCount = state.tasks.filter(t => t.completed).length;
+      document.getElementById('tasks-active-count').textContent = activeCount;
+      document.getElementById('tasks-done-count').textContent = doneCount;
+
+      let filtered = state.tasks.filter(t => {
+        if (currentFilter === 'active' && t.completed) return false;
+        if (currentFilter === 'completed' && !t.completed) return false;
+        if (currentFilter === 'high' && t.priority !== 'high') return false;
+        if (searchQuery && !t.title.toLowerCase().includes(searchQuery) && !t.category.toLowerCase().includes(searchQuery)) return false;
+        return true;
+      });
+
+      if (!filtered.length) {
+        list.innerHTML = `<div class="text-center py-10 text-xs text-slate-400 border border-dashed border-white/10 rounded-2xl">No quests match your filter. Add a new one above!</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(t => {
+        const xpVal = PRIORITY_XP[t.priority] * t.pomos;
+        const coinVal = PRIORITY_COINS[t.priority] * t.pomos;
+        const pBadge = {
+          high: 'bg-rose-500/15 text-rose-300 border-rose-400/25',
+          medium: 'bg-amber-500/15 text-amber-300 border-amber-400/25',
+          low: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25'
+        }[t.priority];
+
+        return `
+          <div class="flex flex-col sm:flex-row sm:items-center gap-3 p-3.5 rounded-2xl bg-slate-950/55 border border-white/10 hover:border-white/20 transition ${t.completed ? 'opacity-65' : ''}">
+            <div class="flex items-center gap-3 flex-1 min-w-0">
+              <button data-complete-id="${escapeHtml(t.id)}" class="w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition ${t.completed ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'border-slate-500 hover:border-emerald-400'}">
+                ${t.completed ? '<i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>' : ''}
+              </button>
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-semibold ${t.completed ? 'line-through text-slate-400' : 'text-white'} truncate">${escapeHtml(t.title)}</div>
+                <div class="flex flex-wrap items-center gap-2 mt-1 text-[11px]">
+                  <span class="px-2 py-0.5 rounded-full bg-white/10 text-slate-200">${escapeHtml(t.category)}</span>
+                  <span class="px-2 py-0.5 rounded-full border ${pBadge} capitalize">${t.priority}</span>
+                  <span class="text-slate-400">${t.pomos} set${t.pomos > 1 ? 's' : ''}</span>
+                  <span class="text-amber-300 font-semibold">+${xpVal} XP &bull; +${coinVal} c</span>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 self-end sm:self-center">
+              ${!t.completed ? `<button data-focus-id="${escapeHtml(t.id)}" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/25 text-cyan-300 text-xs font-semibold flex items-center gap-1"><i data-lucide="play" class="w-3 h-3"></i> Focus</button>` : ''}
+              <button data-delete-id="${escapeHtml(t.id)}" class="p-1.5 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition" title="Delete Quest">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderRewards() {
+      const lv = getLevelInfo(state.xp);
+      document.getElementById('rew-level-num').textContent = lv.level;
+      document.getElementById('rew-rank-title').textContent = RANKS[Math.min(lv.level - 1, RANKS.length - 1)];
+      document.getElementById('rew-xp-bar').style.width = `${lv.pct}%`;
+      document.getElementById('rew-xp-text').textContent = `${lv.current} / ${lv.needed} XP`;
+      document.getElementById('rew-coins').textContent = state.coins;
+
+      // Cores Shop
+      document.getElementById('shop-cores-grid').innerHTML = Object.values(CORES).map(c => {
+        const unlocked = state.unlockedCores.includes(c.id);
+        const equipped = state.activeCore === c.id;
+        return `
+          <div class="p-4 rounded-2xl bg-slate-950/55 border ${equipped ? 'border-cyan-400' : 'border-white/10'} flex flex-col justify-between gap-3">
+            <div>
+              <div class="text-sm font-bold text-white">${c.name}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${c.desc}</div>
+            </div>
+            <button data-buy-core="${c.id}" class="w-full py-2 rounded-xl text-xs font-bold transition ${equipped ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 cursor-default' : (unlocked ? 'bg-white/10 hover:bg-white/20 text-white' : 'accent-btn')}">
+              ${equipped ? 'Equipped' : (unlocked ? 'Equip Core' : `Unlock (${c.cost} Coins)`)}
+            </button>
+          </div>`;
+      }).join('');
+
+      // Themes Shop
+      document.getElementById('shop-themes-grid').innerHTML = Object.values(THEMES).map(t => {
+        const unlocked = state.unlockedThemes.includes(t.id);
+        const equipped = state.activeTheme === t.id;
+        return `
+          <div class="p-4 rounded-2xl bg-slate-950/55 border ${equipped ? 'border-cyan-400' : 'border-white/10'} flex flex-col justify-between gap-3">
+            <div>
+              <div class="h-10 rounded-xl mb-2.5 shadow-inner" style="background:${t.swatch}"></div>
+              <div class="text-sm font-bold text-white">${t.name}</div>
+            </div>
+            <button data-buy-theme="${t.id}" class="w-full py-2 rounded-xl text-xs font-bold transition ${equipped ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 cursor-default' : (unlocked ? 'bg-white/10 hover:bg-white/20 text-white' : 'accent-btn')}">
+              ${equipped ? 'Active Theme' : (unlocked ? 'Apply Theme' : `Unlock (${t.cost} Coins)`)}
+            </button>
+          </div>`;
+      }).join('');
+
+      // Achievements
+      document.getElementById('ach-count-badge').textContent = `${state.unlockedAchievements.length} / ${ACHIEVEMENTS.length}`;
+      document.getElementById('achievements-grid').innerHTML = ACHIEVEMENTS.map(a => {
+        const done = state.unlockedAchievements.includes(a.id);
+        return `
+          <div class="p-4 rounded-2xl border flex items-center gap-3 ${done ? 'bg-amber-500/10 border-amber-400/35' : 'bg-slate-950/45 border-white/10 opacity-60'}">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${done ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-400'}">
+              <i data-lucide="${a.icon}" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <div class="text-xs font-bold ${done ? 'text-amber-200' : 'text-slate-300'}">${a.name}</div>
+              <div class="text-[11px] text-slate-400">${a.desc}</div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderAnalytics() {
+      const lv = getLevelInfo(state.xp);
+      document.getElementById('ana-total-min').textContent = state.stats.totalFocusMinutes;
+      document.getElementById('ana-total-tasks').textContent = state.stats.tasksCompleted;
+      document.getElementById('ana-total-xp').textContent = state.xp;
+      document.getElementById('ana-level-sub').textContent = `Level ${lv.level} • ${RANKS[Math.min(lv.level - 1, RANKS.length - 1)]}`;
+      document.getElementById('ana-total-sessions').textContent = state.stats.sessionsCompleted;
+      document.getElementById('ana-streak-sub').textContent = `${state.streak} day streak`;
+
+      const logEl = document.getElementById('activity-log');
+      logEl.innerHTML = state.activity.map(a => `
+        <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-950/50 border border-white/5 text-xs">
+          <span class="text-slate-200">${escapeHtml(a.text)}</span>
+          <span class="text-[10px] text-slate-500 shrink-0">${escapeHtml(a.time)}</span>
+        </div>`).join('');
+
+      if (currentTab === 'analytics') updateCharts();
+    }
+
+    function renderAll() {
+      renderHeaderStats();
+      renderActiveTaskSelect();
+      renderQuickTasks();
+      renderQuickThemes();
+      renderFullTasks();
+      renderRewards();
+      renderAnalytics();
+      updateTimerUI();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    /* =====================================================================
+       ACTIONS
+       ===================================================================== */
+    function toggleCompleteTask(id) {
+      const task = state.tasks.find(t => t.id === id);
+      if (!task) return;
+      if (!task.completed) {
+        task.completed = true;
+        state.stats.tasksCompleted += 1;
+        const xpGain = PRIORITY_XP[task.priority] * task.pomos;
+        const coinGain = PRIORITY_COINS[task.priority] * task.pomos;
+        burstConfetti(0.9);
+        showToast(`Quest cleared! +${xpGain} XP & +${coinGain} Coins`, 'success');
+        grantReward(xpGain, coinGain, `Completed "${task.title}"`);
+      } else {
+        task.completed = false;
+        state.stats.tasksCompleted = Math.max(0, state.stats.tasksCompleted - 1);
+        sfxClick();
+        saveState();
+        renderAll();
+      }
+      rebuildSatellites();
+    }
+
+    function deleteTask(id) {
+      state.tasks = state.tasks.filter(t => t.id !== id);
+      if (timer.activeTaskId === id) timer.activeTaskId = '';
+      rebuildSatellites();
+      sfxClick();
+      saveState();
+      renderAll();
+      showToast('Quest removed', 'accent');
+    }
+
+    function buyOrEquipTheme(themeId) {
+      const t = THEMES[themeId];
+      if (!t) return;
+      if (state.unlockedThemes.includes(themeId)) {
+        state.activeTheme = themeId;
+        applyTheme(themeId);
+        sfxClick();
+        showToast(`Theme switched to ${t.name}`, 'accent');
+      } else {
+        if (state.coins < t.cost) {
+          showToast(`Need ${t.cost - state.coins} more Coins to unlock ${t.name}`, 'error');
+          return;
+        }
+        state.coins -= t.cost;
+        state.unlockedThemes.push(themeId);
+        state.activeTheme = themeId;
+        applyTheme(themeId);
+        burstConfetti(1.0);
+        sfxLevelUp();
+        logActivity(`Unlocked theme: ${t.name}`, 'reward');
+        showToast(`Unlocked & applied ${t.name}!`, 'gold');
+        checkAchievements();
+      }
+      saveState();
+      renderAll();
+    }
+
+    function buyOrEquipCore(coreId) {
+      const c = CORES[coreId];
+      if (!c) return;
+      if (state.unlockedCores.includes(coreId)) {
+        state.activeCore = coreId;
+        swapCoreGeometry(coreId);
+        sfxClick();
+        showToast(`Equipped ${c.name}`, 'accent');
+      } else {
+        if (state.coins < c.cost) {
+          showToast(`Need ${c.cost - state.coins} more Coins to unlock ${c.name}`, 'error');
+          return;
+        }
+        state.coins -= c.cost;
+        state.unlockedCores.push(coreId);
+        state.activeCore = coreId;
+        swapCoreGeometry(coreId);
+        burstConfetti(1.1);
+        sfxLevelUp();
+        logActivity(`Unlocked 3D Core: ${c.name}`, 'reward');
+        showToast(`Unlocked & equipped ${c.name}!`, 'gold');
+        checkAchievements();
+      }
+      saveState();
+      renderAll();
+    }
+
+    /* =====================================================================
+       EVENT LISTENERS
+       ===================================================================== */
+    function bindEvents() {
+      // Navigation tabs
+      document.querySelectorAll('[data-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          sfxClick();
+          switchTab(btn.dataset.tab);
+        });
+      });
+      document.querySelectorAll('[data-goto]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          sfxClick();
+          switchTab(btn.dataset.goto);
+        });
+      });
+      document.getElementById('brand-home').addEventListener('click', () => switchTab('focus'));
+      document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+        document.getElementById('mobile-nav').classList.toggle('hidden');
+      });
+
+      // Mute toggle
+      document.getElementById('mute-btn').addEventListener('click', () => {
+        state.muted = !state.muted;
+        saveState();
+        renderHeaderStats();
+        if (window.lucide) lucide.createIcons();
+        showToast(state.muted ? 'Sound muted' : 'Sound enabled', 'accent');
+      });
+
+      // Zen mode
+      document.getElementById('zen-toggle-btn').addEventListener('click', () => {
+        zenMode = !zenMode;
+        document.querySelectorAll('.focus-side').forEach(el => {
+          el.classList.toggle('focus-hidden', zenMode);
+        });
+        document.getElementById('zen-label').textContent = zenMode ? 'Show Panels' : 'Zen Mode';
+        sfxClick();
+      });
+
+      // Modals
+      document.getElementById('tech-info-btn').addEventListener('click', () => {
+        document.getElementById('tech-modal').classList.remove('hidden');
+        sfxClick();
+      });
+      document.getElementById('open-reset-modal').addEventListener('click', () => {
+        document.getElementById('reset-modal').classList.remove('hidden');
+      });
+      document.querySelectorAll('[data-close-modal]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById(btn.dataset.closeModal).classList.add('hidden');
+        });
+      });
+      document.getElementById('confirm-reset-btn').addEventListener('click', () => {
+        pauseTimer();
+        state = createDefaultState();
+        applyTheme(state.activeTheme);
+        swapCoreGeometry(state.activeCore);
+        rebuildSatellites();
+        setTimerDuration(25, 'Focus', false);
+        saveState();
+        renderAll();
+        document.getElementById('reset-modal').classList.add('hidden');
+        showToast('FocusFlow reset to starter state', 'accent');
+      });
+
+      // Timer Presets
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const mins = Number(btn.dataset.preset);
+          const lbl = btn.dataset.label;
+          const isBreak = lbl.toLowerCase().includes('break');
+          document.querySelectorAll('.preset-btn').forEach(b => {
+            b.className = 'preset-btn py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition text-slate-400 hover:text-white';
+          });
+          btn.className = 'preset-btn py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition bg-white/15 text-white';
+          setTimerDuration(mins, lbl, isBreak);
+          sfxClick();
+        });
+      });
+
+      // Custom Slider
+      document.getElementById('custom-min-slider').addEventListener('input', (e) => {
+        const mins = Number(e.target.value);
+        document.getElementById('custom-min-label').textContent = `${mins} min`;
+        setTimerDuration(mins, 'Custom Focus', false);
+      });
+
+      // Timer Task Link
+      document.getElementById('active-task-select').addEventListener('change', (e) => {
+        timer.activeTaskId = e.target.value;
+      });
+
+      // Timer Controls
+      document.getElementById('timer-start-btn').addEventListener('click', () => {
+        if (timer.running) pauseTimer();
+        else startTimer();
+      });
+      document.getElementById('timer-reset-btn').addEventListener('click', resetTimer);
+      document.getElementById('timer-finish-btn').addEventListener('click', completeTimerSession);
+
+      // Quick Add Button -> go to Tasks & focus input
+      document.getElementById('quick-add-btn').addEventListener('click', () => {
+        switchTab('tasks');
+        setTimeout(() => document.getElementById('task-title-input')?.focus(), 100);
+      });
+
+      // Add Task Form
+      document.getElementById('task-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const titleEl = document.getElementById('task-title-input');
+        const title = titleEl.value.trim();
+        if (!title) return;
+        const category = document.getElementById('task-category-input').value;
+        const priority = document.getElementById('task-priority-input').value;
+        const pomos = Math.min(8, Math.max(1, Number(document.getElementById('task-pomos-input').value) || 1));
+
+        const newTask = {
+          id: 't' + Date.now(),
+          title,
+          category,
+          priority,
+          pomos,
+          completed: false,
+          createdAt: Date.now()
+        };
+        state.tasks.unshift(newTask);
+        titleEl.value = '';
+        rebuildSatellites();
+        pulseThreeCore(0.8);
+        sfxStart();
+        logActivity(`Added quest: "${title}"`, 'info');
+        saveState();
+        renderAll();
+        showToast('Quest launched as a 3D satellite!', 'accent');
+      });
+
+      // Task Filters & Search
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          currentFilter = btn.dataset.filter;
+          document.querySelectorAll('.filter-btn').forEach(b => {
+            b.className = 'filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-white/10';
+          });
+          btn.className = 'filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/15 text-white';
+          renderFullTasks();
+          if (window.lucide) lucide.createIcons();
+        });
+      });
+      document.getElementById('task-search-input').addEventListener('input', (e) => {
+        searchQuery = e.target.value.trim().toLowerCase();
+        renderFullTasks();
+        if (window.lucide) lucide.createIcons();
+      });
+
+      // Delegated clicks for dynamic elements
+      document.body.addEventListener('click', (e) => {
+        const comp = e.target.closest('[data-complete-id]');
+        if (comp) { toggleCompleteTask(comp.dataset.completeId); return; }
+
+        const del = e.target.closest('[data-delete-id]');
+        if (del) { deleteTask(del.dataset.deleteId); return; }
+
+        const focusBtn = e.target.closest('[data-focus-id]');
+        if (focusBtn) {
+          timer.activeTaskId = focusBtn.dataset.focusId;
+          switchTab('focus');
+          renderActiveTaskSelect();
+          sfxClick();
+          showToast('Quest linked to Focus Timer', 'accent');
+          return;
+        }
+
+        const qTheme = e.target.closest('[data-quick-theme]');
+        if (qTheme) { buyOrEquipTheme(qTheme.dataset.quickTheme); return; }
+
+        const buyTheme = e.target.closest('[data-buy-theme]');
+        if (buyTheme) { buyOrEquipTheme(buyTheme.dataset.buyTheme); return; }
+
+        const buyCore = e.target.closest('[data-buy-core]');
+        if (buyCore) { buyOrEquipCore(buyCore.dataset.buyCore); return; }
+      });
+
+      // Keyboard shortcut: Space to toggle timer when not typing
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement?.tagName)) {
+          if (currentTab === 'focus') {
+            e.preventDefault();
+            if (timer.running) pauseTimer();
+            else startTimer();
+          }
+        }
+      });
+    }
+
+    /* =====================================================================
+       BOOT
+       ===================================================================== */
+    window.addEventListener('DOMContentLoaded', () => {
+      initThree();
+      applyTheme(state.activeTheme);
+      bindEvents();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
